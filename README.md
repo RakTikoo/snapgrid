@@ -10,6 +10,8 @@
 
 Recover the true pixel grid from damaged "fake pixel art" — images that were upscaled with smoothing, AI-generated, or blur/JPEG-damaged — and snap them back to clean, real pixel art, with **one shared grid and one shared palette for a whole sprite sheet or animation**.
 
+![original | damaged | recovered](examples/demo_compare.png)
+
 ## Install
 
 ```bash
