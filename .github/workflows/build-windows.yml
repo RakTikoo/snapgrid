@@ -1,0 +1,61 @@
+name: build-windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.1.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install pyinstaller
+      - name: Build one-file exe
+        run: |
+          Set-Content -Path winget_launcher.py -Value @'
+          import sys
+          from snapgrid.cli import main
+          if __name__ == "__main__":
+              sys.exit(main())
+          '@
+          pyinstaller --onefile --name snapgrid winget_launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test - help
+        run: |
+          .\dist\snapgrid.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Prepare smoke input (README demo house sprite, bilinear-damaged)
+        run: |
+          Set-Content -Path smoke_make.py -Value @'
+          from PIL import Image, ImageDraw, ImageFilter
+          img = Image.new("RGBA", (24, 24), (24, 28, 48, 255))
+          d = ImageDraw.Draw(img)
+          d.rectangle([2, 14, 21, 22], fill=(240, 208, 64, 255))
+          d.rectangle([4, 6, 11, 13], fill=(240, 240, 232, 255))
+          d.polygon([(3, 6), (12, 6), (7, 2)], fill=(228, 56, 56, 255))
+          d.rectangle([6, 9, 8, 13], fill=(56, 96, 228, 255))
+          d.ellipse([15, 4, 21, 10], fill=(56, 200, 84, 255))
+          d.rectangle([17, 10, 18, 14], fill=(240, 140, 48, 255))
+          up = img.resize((103, 103), Image.Resampling.BILINEAR)
+          up = up.filter(ImageFilter.GaussianBlur(0.5))
+          up.save("house_damaged.png")
+          '@
+          python smoke_make.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test - real run
+        run: |
+          .\dist\snapgrid.exe fix house_damaged.png --out house_fixed.png
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path house_fixed.png)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapgrid-exe
+          path: dist/snapgrid.exe
