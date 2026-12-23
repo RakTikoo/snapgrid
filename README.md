@@ -15,8 +15,10 @@ Recover the true pixel grid from damaged "fake pixel art" — images that were u
 ## Install
 
 ```bash
-pip install git+https://github.com/RakTikoo/snapgrid
+pip install snapgrid
 ```
+
+From source: `pip install git+https://github.com/RakTikoo/snapgrid`
 
 Requires Python ≥ 3.10; dependencies are Pillow and NumPy. CPU only, classical algorithms only — no ML, nothing leaves your machine.
 

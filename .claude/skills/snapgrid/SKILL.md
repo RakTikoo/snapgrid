@@ -14,8 +14,10 @@ snapgrid recovers the original pixel grid of a damaged pixel-art image — one u
 ## Install
 
 ```bash
-pip install git+https://github.com/RakTikoo/snapgrid
+pip install snapgrid
 ```
+
+From source: `pip install git+https://github.com/RakTikoo/snapgrid`
 
 This provides the `snapgrid` command.
 
