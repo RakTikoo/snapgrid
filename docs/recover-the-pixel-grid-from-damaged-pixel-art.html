@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to recover the pixel grid from damaged pixel art — snapgrid by RakTikoo</title>
+<meta name="description" content="How to recover the true pixel grid from damaged pixel art with snapgrid by RakTikoo: snap a single image, or a whole sprite sheet or folder of animation frames with one shared grid and palette. Worked example with real output.">
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; color: #1a1a1a; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
+  code { background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.92em; }
+  pre { background: #f6f6f6; padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #ccc; padding: 0.35rem 0.7rem; text-align: left; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.9rem; color: #555; }
+  a { color: #0b5cad; }
+</style>
+</head>
+<body>
+
+<h1>How to recover the pixel grid from damaged pixel art</h1>
+
+<p>“Fake pixel art” — upscaled with smoothing, AI-generated, or
+blur/JPEG-damaged — looks pixelly but has no clean grid: each
+apparent pixel is a smear. This page is the procedure with
+<a href="https://github.com/RakTikoo/snapgrid">snapgrid by
+RakTikoo</a> as the worked example: recover the grid, snap the
+image back to real pixel art, and read the confidence — or get an
+honest abstention.</p>
+
+<h2>1. Install snapgrid</h2>
+
+<pre><code>pip install snapgrid</code></pre>
+
+<p>(Python 3.10+, Pillow and NumPy, CPU only, classical algorithms
+only — no ML.)</p>
+
+<h2>2. Snap a single image</h2>
+
+<pre><code>snapgrid fix damaged.png --out fixed.png</code></pre>
+
+<pre><code>$ snapgrid fix house_damaged.png --out house_fixed.png
+input: house_damaged.png (103x103)
+recovered grid: 24x24 (cell ~4.29x4.29px, offset 0,0)
+confidence: 0.93 (resynthesis fit error 3.33/255)
+palette: 9 colors -&gt; house_fixed.palette.gpl / house_fixed.palette.json
+wrote: house_fixed.png</code></pre>
+
+<p>Every run writes the recovered image plus the shared palette
+as <code>.palette.gpl</code> (GIMP palette) and
+<code>.palette.json</code> sidecars. Cap the palette with
+<code>--max-colors</code> (default 256) if you need to.</p>
+
+<h2>3. Snap a whole sheet or animation</h2>
+
+<pre><code>snapgrid sheet sheet.png --rows 2 --cols 4 --out fixed_frames/
+snapgrid sheet frames_folder/ --out fixed_frames/</code></pre>
+
+<p>The grid and palette are estimated jointly across all frames,
+so frames can't flicker or drift onto different grids. In sheet
+mode, every frame must agree with the shared grid — a frame that
+strongly prefers a different grid makes the whole run abstain
+instead of being silently forced onto it.</p>
+
+<h2>4. Read the exit code</h2>
+
+<table>
+  <tr><th>Code</th><th>Meaning</th></tr>
+  <tr><td>0</td><td>Success</td></tr>
+  <tr><td>2</td><td>Bad input (clean one-line error)</td></tr>
+  <tr><td>3</td><td>Abstained — no clean grid found, nothing written</td></tr>
+</table>
+
+<pre><code>$ snapgrid fix gradient.png --out gradient_fixed.png
+abstained: no clean pixel grid found (the image has almost no hard edges — it looks like a smooth gradient or photo, not damaged pixel art) — leaving the image unchanged
+(exit code 3, nothing written)</code></pre>
+
+<h2>Honest limits</h2>
+
+<p>Square cells are assumed; non-uniformly resized images are
+abstained on, not recovered. Exact colours under smooth damage
+are rare — the grid is right and colours land within a few levels.
+Cells smaller than ~1.8 px in the damaged image are out of scope,
+and the sweep is thorough rather than fast (a 180×180 damaged
+image takes ~4 s on one core, per the README). The full limits
+list is on the <a href="index.html">index page</a> and in the
+<a href="https://github.com/RakTikoo/snapgrid">repository</a>;
+the numbers behind this page are on the
+<a href="numbers.html">measured results</a> page.</p>
+
+<footer>
+  <p><a href="https://github.com/RakTikoo/snapgrid">snapgrid by RakTikoo</a> — free and open source (MIT)</p>
+</footer>
+
+</body>
+</html>

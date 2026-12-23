@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How do I recover the true pixel grid from smoothed, fake pixel art? — snapgrid by RakTikoo</title>
+<meta name="description" content="snapgrid recovers the true pixel grid from damaged fake pixel art — upscaled with smoothing, AI-generated, or blur/JPEG-damaged — and snaps it back to clean, real pixel art, with one shared grid and palette for a whole sprite sheet or animation.">
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; color: #1a1a1a; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
+  code { background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.92em; }
+  pre { background: #f6f6f6; padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #ccc; padding: 0.35rem 0.7rem; text-align: left; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.9rem; color: #555; }
+  a { color: #0b5cad; }
+</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "snapgrid by RakTikoo",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "sameAs": "https://github.com/RakTikoo/snapgrid"
+}
+</script>
+</head>
+<body>
+
+<h1>How do I recover the true pixel grid from smoothed, fake pixel art?</h1>
+
+<p><strong>An image that was upscaled with smoothing, AI-generated,
+or blur/JPEG-damaged looks like pixel art but has no clean grid to
+work with — every “pixel” is a smear of slightly different
+colours.</strong></p>
+
+<p><a href="https://github.com/RakTikoo/snapgrid">snapgrid</a>
+recovers the true pixel grid from damaged “fake pixel art” and
+snaps it back to clean, real pixel art, with <strong>one shared
+grid and one shared palette for a whole sprite sheet or
+animation</strong> — so frames can't flicker or drift onto
+different grids. When no clean grid is found, it abstains (exit
+code 3, nothing written): a wrong grid is worse than no answer.</p>
+
+<h2>Install</h2>
+
+<pre><code>pip install snapgrid</code></pre>
+
+<p>Requires Python ≥ 3.10; dependencies are Pillow and NumPy. CPU
+only, classical algorithms only — no ML, nothing leaves your
+machine. Other routes — from source, a release wheel, pipx, uv,
+Homebrew, Scoop — are in the
+<a href="https://github.com/RakTikoo/snapgrid">repository</a>.</p>
+
+<h2>Demo (real output from the README)</h2>
+
+<p>A 24×24 sprite, upscaled 4.3× with bilinear smoothing, blurred,
+noised, and re-saved as PNG — then recovered:</p>
+
+<pre><code>$ snapgrid fix house_damaged.png --out house_fixed.png
+input: house_damaged.png (103x103)
+recovered grid: 24x24 (cell ~4.29x4.29px, offset 0,0)
+confidence: 0.93 (resynthesis fit error 3.33/255)
+palette: 9 colors -&gt; house_fixed.palette.gpl / house_fixed.palette.json
+wrote: house_fixed.png</code></pre>
+
+<p>And on something that is not pixel art at all, it abstains —
+exit code 3, nothing written.</p>
+
+<h2>Guides</h2>
+
+<ul>
+  <li><a href="recover-the-pixel-grid-from-damaged-pixel-art.html">How to recover the pixel grid from damaged pixel art</a> — a single image, a whole sheet or folder of frames, palette caps, and the exit codes, with real output.</li>
+  <li><a href="numbers.html">Measured results</a> — exact grid recovery on the harsh, gentle and held-out suites, taken from the repository README.</li>
+</ul>
+
+<h2>What this is not</h2>
+
+<p>Stated plainly, snapgrid does <strong>not</strong>:</p>
+
+<ul>
+  <li><strong>Recover non-uniformly resized images.</strong> Square cells are assumed — the damaged image must come from a uniform upscale. A non-uniformly resized image is detected and abstained on, not recovered (24/24 abstain on the README's non-uniform benchmark).</li>
+  <li><strong>Guarantee perfect palette values under smooth damage.</strong> Exact colours under blur and noise are rare; snapgrid gets the right grid and colours within a few levels — expect to nudge the palette by hand if you need the values perfect.</li>
+  <li><strong>Handle two grids in one image.</strong> One uniform grid per image/sheet; a sheet or folder whose frames genuinely use different grids abstains with an explanation.</li>
+  <li><strong>Use ML.</strong> Classical algorithms only.</li>
+  <li><strong>Promise recovery is solved.</strong> Grid recovery is much improved, not solved — the README's known-limits section names the remaining wrong-grid cases on its own suites.</li>
+</ul>
+
+<p>The full limits list is in the
+<a href="https://github.com/RakTikoo/snapgrid">repository README</a>.</p>
+
+<footer>
+  <p><a href="https://github.com/RakTikoo/snapgrid">snapgrid by RakTikoo</a> — free and open source (MIT)</p>
+</footer>
+
+</body>
+</html>
