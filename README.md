@@ -1,7 +1,7 @@
 ![snapgrid — recover the true pixel grid from smoothed, fake pixel art](docs/banner.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-30%20passing-brightgreen.svg)](#development)
+[![Tests](https://img.shields.io/badge/tests-32%20passing-brightgreen.svg)](#development)
 [![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](https://github.com/RakTikoo/snapgrid/releases)
 
 # snapgrid — recover the pixel grid from damaged pixel art
@@ -312,8 +312,10 @@ abstains 24/24 on each.
 - **Cells smaller than ~1.8 px in the damaged image** (very light
   upscales, or huge sprites) are out of scope for the scan.
 - **Speed.** The ungated sweep is thorough rather than fast: roughly
-  0.1 s for small sprites up to a few seconds for large ones
-  (a 180×180 damaged image takes ~4 s on one core).
+  0.3 s for small sprites up to a few seconds for large ones
+  (a 180×180 damaged image takes ~3.4 s; on large images the
+  independent candidate sweep runs on up to four worker threads --
+  see `benchmarks/timing_suite.py`).
 - Semi-transparent (non-binary) alpha is sampled and preserved
   approximately; fully transparent cells stay transparent, and binary
   alpha stays binary.
@@ -321,10 +323,11 @@ abstains 24/24 on each.
 ## Development
 
 ```bash
-python run_tests.py                  # 30 tests: ground-truth measurement + invariants + adversarial + review regressions + CLI
+python run_tests.py                  # 32 tests: ground-truth measurement + invariants + adversarial + review regressions + CLI
 python benchmarks/gentle_suite.py    # gentle single-damage benchmark (56 cases)
 python benchmarks/heldout_suite.py   # held-out validation (92 cases, frozen detector)
 python benchmarks/nonuniform_suite.py # non-uniform resize: abstention is the only correct outcome (24 cases)
+python benchmarks/timing_suite.py    # time the grid search on small, medium and ~180x180 damaged sprites
 python examples/make_demo.py
 ```
 
