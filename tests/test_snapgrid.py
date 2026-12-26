@@ -17,14 +17,17 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 from PIL import Image, ImageFilter
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import snapgrid.core as core  # noqa: E402
 from snapgrid.core import (  # noqa: E402
     AbstainError,
+    AxisEstimate,
     GridEstimate,
     SnapError,
     estimate_grid,
@@ -529,6 +532,68 @@ class SmallImageGuardTest(unittest.TestCase):
                                   Image.Resampling.NEAREST)
                 est = estimate_grid([np.asarray(dmg)])
                 self.assertEqual((est.nx, est.ny), orig.size)
+
+
+class SweepPerformanceTest(unittest.TestCase):
+    def test_snap_matches_cellwise_median(self):
+        # The grouped-mean snap sampler must give the same cells as
+        # taking the median of each cell's interior independently.
+        rng = np.random.default_rng(7)
+        arr = rng.integers(0, 256, size=(61, 47, 4), dtype=np.uint8)
+        arr[..., 3] = 255
+        xb = tuple(int(round(i * 47 / 9)) for i in range(10))
+        yb = tuple(int(round(i * 61 / 7)) for i in range(8))
+        xa = AxisEstimate(cells=9, offset=0, score=0.0, fit=0.0,
+                          prominence=0.0, comb=0.0, bounds=xb)
+        ya = AxisEstimate(cells=7, offset=0, score=0.0, fit=0.0,
+                          prominence=0.0, comb=0.0, bounds=yb)
+        est = GridEstimate(nx=9, ny=7, confidence=0.0, fit_error=0.0,
+                           x=xa, y=ya)
+        pmj = core._premultiplied(arr)
+        ref_pm = np.zeros((7, 9, 4), dtype=np.float64)
+        for j in range(7):
+            y0, y1 = core._inner(yb[j], yb[j + 1])
+            for i in range(9):
+                x0, x1 = core._inner(xb[i], xb[i + 1])
+                ref_pm[j, i] = np.median(
+                    pmj[y0:y1, x0:x1].reshape(-1, 4), axis=0)
+        with mock.patch.object(core.np, "median",
+                               wraps=np.median) as med:
+            got = snap(arr, est)
+        # 63 cells but only one median call per distinct cell shape,
+        # not one per cell.
+        self.assertLessEqual(med.call_count, 12)
+        alpha = ref_pm[..., 3]
+        ref = np.zeros((7, 9, 4), dtype=np.uint8)
+        ref[..., 3] = np.clip(np.round(alpha), 0, 255).astype(np.uint8)
+        rgb = np.zeros((7, 9, 3), dtype=np.float64)
+        opaque = alpha > 0
+        a = (alpha / 255.0)[..., None]
+        np.divide(ref_pm[..., :3], np.where(a == 0, 1.0, a), out=rgb,
+                  where=opaque[..., None])
+        rgb = np.where((alpha < 8)[..., None], 0.0, rgb)
+        ref[..., :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+        ref[..., 3] = np.where(alpha < 8, 0, ref[..., 3])
+        self.assertTrue(np.array_equal(got, ref))
+
+    def test_large_sweep_is_deterministic(self):
+        # Large images run the candidate sweep on worker threads; two
+        # calls must produce the same grid (or abstention) and the same
+        # diagnostics.
+        orig = make_sprite(4)
+        dmg = orig.resize((round(orig.size[0] * 3.6),
+                           round(orig.size[1] * 3.6)),
+                          Image.Resampling.BILINEAR)
+        arr = np.asarray(dmg)
+        seen = []
+        for _ in range(2):
+            core.LAST_STATS.clear()
+            try:
+                est = estimate_grid([arr])
+                seen.append((("grid", est.nx, est.ny), dict(core.LAST_STATS)))
+            except (AbstainError, SnapError) as exc:
+                seen.append((("abstain", str(exc)), dict(core.LAST_STATS)))
+        self.assertEqual(seen[0], seen[1])
 
 
 class CliFixTest(unittest.TestCase):
