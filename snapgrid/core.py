@@ -41,7 +41,11 @@ Everything is classical signal processing on the CPU -- no ML.
 
 from __future__ import annotations
 
+import functools
 import math
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
@@ -115,6 +119,7 @@ def _premultiplied(arr: np.ndarray) -> np.ndarray:
     return np.concatenate([rgb * a, arr[..., 3:4].astype(np.float64)], axis=2)
 
 
+@functools.lru_cache(maxsize=8192)
 def _boundaries(length: int, cells: int, offset: int) -> tuple[int, ...]:
     """Cell boundary pixel indices for `cells` cells over `length` px.
 
@@ -354,12 +359,31 @@ def snap(arr: np.ndarray, est: GridEstimate) -> np.ndarray:
     """Snap an RGBA image to the estimated grid: one colour per cell."""
     pmj = _premultiplied(arr)
     out_pm = np.zeros((est.ny, est.nx, 4), dtype=np.float64)
+    y_lo = []
+    y_hi = []
     for j in range(est.ny):
         y0, y1 = _inner(est.y.bounds[j], est.y.bounds[j + 1])
+        y_lo.append(y0)
+        y_hi.append(y1)
+    x_lo = []
+    x_hi = []
+    for i in range(est.nx):
+        x0, x1 = _inner(est.x.bounds[i], est.x.bounds[i + 1])
+        x_lo.append(x0)
+        x_hi.append(x1)
+    groups: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for j in range(est.ny):
+        dy = y_hi[j] - y_lo[j]
         for i in range(est.nx):
-            x0, x1 = _inner(est.x.bounds[i], est.x.bounds[i + 1])
-            block = pmj[y0:y1, x0:x1].reshape(-1, 4)
-            out_pm[j, i] = np.median(block, axis=0)
+            key = (dy, x_hi[i] - x_lo[i])
+            groups.setdefault(key, []).append((j, i))
+    for (dy, dx), members in groups.items():
+        stack = np.empty((len(members), dy * dx, 4), dtype=np.float64)
+        for t, (j, i) in enumerate(members):
+            stack[t] = pmj[y_lo[j]:y_hi[j], x_lo[i]:x_hi[i]].reshape(-1, 4)
+        med = np.median(stack, axis=1)
+        for t, (j, i) in enumerate(members):
+            out_pm[j, i] = med[t]
     out = np.zeros((est.ny, est.nx, 4), dtype=np.uint8)
     alpha = out_pm[..., 3]
     out[..., 3] = np.clip(np.round(alpha), 0, 255).astype(np.uint8)
@@ -560,25 +584,26 @@ def _sat(pmj: np.ndarray) -> np.ndarray:
 
 
 def _inner_arr(b: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
-    lo, hi = [], []
-    for a, c in zip(b, b[1:]):
-        if c - a >= 4:
-            lo.append(a + 1)
-            hi.append(c - 1)
-        else:
-            m = (a + c) // 2
-            lo.append(m)
-            hi.append(m + 1)
-    return np.array(lo), np.array(hi)
+    ba = np.asarray(b, dtype=np.int64)
+    step = np.diff(ba)
+    mid = (ba[:-1] + ba[1:]) // 2
+    lo = np.where(step >= 4, ba[:-1] + 1, mid)
+    hi = np.where(step >= 4, ba[1:] - 1, mid + 1)
+    return lo, hi
 
 
 def _means_sat(sat: np.ndarray, xb: tuple[int, ...], yb: tuple[int, ...]) -> np.ndarray:
     x0, x1 = _inner_arr(xb)
     y0, y1 = _inner_arr(yb)
-    s = (sat[y1[:, None], x1[None, :]] - sat[y0[:, None], x1[None, :]]
-         - sat[y1[:, None], x0[None, :]] + sat[y0[:, None], x0[None, :]])
+    stride = sat.shape[1]
+    flat = sat.reshape(-1, sat.shape[2])
+    ny, nx = len(y1), len(x1)
+    s = (flat.take((y1[:, None] * stride + x1[None, :]).ravel(), axis=0)
+         - flat.take((y0[:, None] * stride + x1[None, :]).ravel(), axis=0)
+         - flat.take((y1[:, None] * stride + x0[None, :]).ravel(), axis=0)
+         + flat.take((y0[:, None] * stride + x0[None, :]).ravel(), axis=0))
     area = ((y1 - y0)[:, None] * (x1 - x0)[None, :]).astype(float)
-    return s / area[..., None]
+    return (s / area.ravel()[:, None]).reshape(ny, nx, flat.shape[1])
 
 
 def _recon(means: np.ndarray, xb: tuple[int, ...], yb: tuple[int, ...]) -> np.ndarray:
@@ -588,17 +613,25 @@ def _recon(means: np.ndarray, xb: tuple[int, ...], yb: tuple[int, ...]) -> np.nd
 def _box_axis(img: np.ndarray, w: int, axis: int) -> np.ndarray:
     if w < 2:
         return img
-    pad = [(0, 0)] * img.ndim
-    pad[axis] = (w // 2, w // 2)
-    padded = np.pad(img, pad, mode="edge")
-    c = np.cumsum(padded, axis=axis, dtype=np.float32)
-    z = np.zeros_like(np.take(c, [0], axis=axis))
-    c = np.concatenate([z, c], axis=axis)
-    hi = [slice(None)] * img.ndim
-    lo = [slice(None)] * img.ndim
-    hi[axis] = slice(w, w + img.shape[axis])
-    lo[axis] = slice(0, img.shape[axis])
-    return (c[tuple(hi)] - c[tuple(lo)]) / w
+    h = w // 2
+    edge = [slice(None)] * img.ndim
+    edge[axis] = slice(0, 1)
+    first = np.repeat(img[tuple(edge)], h, axis=axis)
+    edge[axis] = slice(-1, None)
+    last = np.repeat(img[tuple(edge)], h, axis=axis)
+    padded = np.concatenate([first, img, last], axis=axis)
+    cs = np.cumsum(padded, axis=axis, dtype=np.float32)
+    n = img.shape[axis]
+    hi_idx = [slice(None)] * img.ndim
+    hi_idx[axis] = slice(w - 1, w - 1 + n)
+    out = cs[tuple(hi_idx)].copy()
+    tail = [slice(None)] * img.ndim
+    tail[axis] = slice(1, n)
+    prev = [slice(None)] * img.ndim
+    prev[axis] = slice(0, n - 1)
+    out[tuple(tail)] -= cs[tuple(prev)]
+    out /= w
+    return out
 
 
 def _tri_blur32(img: np.ndarray, cell: float) -> np.ndarray:
@@ -628,17 +661,23 @@ class _Scorer:
         self.sat = _sat(pmj)
         self.n_entries = int(pmj.size)
         self.h, self.w = pmj.shape[:2]
+        self._buf = np.empty_like(self.pmj32)
+
+    def _abs_err(self, other):
+        np.subtract(self.pmj32, other, out=self._buf)
+        np.abs(self._buf, out=self._buf)
+        return float(self._buf.mean())
 
     def _forward32(self, xb, yb, model=None):
         means = _means_sat(self.sat, xb, yb).astype(np.float32)
         recon = _recon(means, xb, yb)
         cell = min(float(np.mean(np.diff(xb))), float(np.mean(np.diff(yb))))
-        ec = float(np.abs(self.pmj32 - recon).mean())
+        if model == 1:
+            return self._abs_err(_tri_blur32(recon, cell)), 1
+        ec = self._abs_err(recon)
         if model == 0:
             return ec, 0
-        es = float(np.abs(self.pmj32 - _tri_blur32(recon, cell)).mean())
-        if model == 1:
-            return es, 1
+        es = self._abs_err(_tri_blur32(recon, cell))
         return (ec, 0) if ec <= es else (es, 1)
 
     def _shifted(self, b, length, n):
@@ -1072,10 +1111,32 @@ def estimate_grid(images: list[np.ndarray]) -> GridEstimate:
     # phase evidence.  Admitting them traded abstentions for wrong
     # grids, which this tool does not do.
     cand: dict[tuple[int, int], tuple[float, float, float, int]] = {}
-    for nx, ny in _square_pitch_pairs(w, h, xdata.max_cells, ydata.max_cells):
-        xb = _boundaries(w, nx, 0)
-        yb = _boundaries(h, ny, 0)
-        cand[(nx, ny)] = scorer.fast_score(xb, yb)
+    pairs = _square_pitch_pairs(w, h, xdata.max_cells, ydata.max_cells)
+    workers = min(4, os.cpu_count() or 1)
+    if len(pairs) >= 48 and w * h >= 10000 and workers > 1:
+        # The per-pair scoring is independent and numpy releases the GIL
+        # for the hot array operations, so a small thread pool parallelises
+        # the sweep without changing any score.  Each thread gets its own
+        # scorer (and error buffer); results are identical to serial order.
+        local = threading.local()
+
+        def score_pair(pair: tuple[int, int]):
+            sc = getattr(local, "scorer", None)
+            if sc is None:
+                sc = _Scorer(pmj)
+                local.scorer = sc
+            nx, ny = pair
+            return pair, sc.fast_score(_boundaries(w, nx, 0),
+                                       _boundaries(h, ny, 0))
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for pair, score in pool.map(score_pair, pairs):
+                cand[pair] = score
+    else:
+        for nx, ny in pairs:
+            xb = _boundaries(w, nx, 0)
+            yb = _boundaries(h, ny, 0)
+            cand[(nx, ny)] = scorer.fast_score(xb, yb)
     if not cand:
         raise AbstainError("no clean pixel grid found (no candidate grids) "
                            "\u2014 leaving the image unchanged")

@@ -13,7 +13,7 @@ Thanks for looking at snapgrid. Issues and pull requests are welcome.
 python3 run_tests.py
 ```
 
-The full suite (30 tests) must pass before a pull request is reviewed. The measured recovery numbers in the README (gentle, harsh and held-out suites) must not go backwards: a change that recovers more sprites by also producing more wrong grids is a regression, not an improvement — abstaining is the designed behaviour when no grid can be proven. If your change alters the CLI or its output, update the README in the same pull request — and SKILL.md too, if install, commands, flags, exit codes or output wording changed.
+The full suite (32 tests) must pass before a pull request is reviewed. The measured recovery numbers in the README (gentle, harsh and held-out suites) must not go backwards: a change that recovers more sprites by also producing more wrong grids is a regression, not an improvement — abstaining is the designed behaviour when no grid can be proven. If your change alters the CLI or its output, update the README in the same pull request — and SKILL.md too, if install, commands, flags, exit codes or output wording changed.
 
 ## Pull requests
 
