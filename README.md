@@ -12,6 +12,8 @@ Recover the true pixel grid from damaged "fake pixel art" — images that were u
 
 ![original | damaged | recovered](examples/demo_compare.png)
 
+**Web page:** https://raktikoo.github.io/tools/snapgrid/
+
 ## Install
 
 ```bash
